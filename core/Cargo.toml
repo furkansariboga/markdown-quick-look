@@ -1,0 +1,30 @@
+[package]
+name = "markdown-core"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.96"
+license = "MIT"
+description = "Turns Markdown into safe HTML for Markdown Quick Look"
+publish = false
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+ammonia = "4.2.7"
+chardetng = "1"
+comrak = { version = "1.4.0", default-features = false, features = ["shortcodes"] }
+encoding_rs = "0.8"
+math-core = "0.9.1"
+# Without layout-elk, which is under the EPL.
+merman = { version = "0.13.1", default-features = false, features = ["all-diagrams", "svg", "layout-shoal", "native-compact"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = "debuginfo"
+
+[profile.test]
+opt-level = 1
+overflow-checks = true
