@@ -16,7 +16,7 @@ pub const MAX_TEXT: usize = 2_000_000;
 const MAX_COLORED: usize = 600_000;
 const MAX_MATH: usize = 400_000;
 const TIME_FOR_DIAGRAMS: Duration = Duration::from_millis(2500);
-const TIME: Duration = Duration::from_secs(8);
+const TIME: Duration = Duration::from_secs(5);
 /// Deep nesting makes parsers recurse.
 const STACK: usize = 256 << 20;
 

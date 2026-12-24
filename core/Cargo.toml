@@ -17,7 +17,10 @@ comrak = { version = "1.4.0", default-features = false, features = ["shortcodes"
 encoding_rs = "0.8"
 math-core = "0.9.1"
 # Without layout-elk, which is under the EPL.
-merman = { version = "0.13.1", default-features = false, features = ["all-diagrams", "svg", "layout-shoal", "native-compact"] }
+merman = { version = "0.13.1", default-features = false, features = [
+    "svg", "layout-shoal", "native-compact",
+    "core-diagrams", "diagram-git-graph", "diagram-journey", "diagram-quadrant-chart", "diagram-timeline",
+] }
 
 [profile.release]
 lto = true

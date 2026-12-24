@@ -130,7 +130,6 @@ dependencies = [
  "cssparser-macros",
  "dtoa-short",
  "itoa",
- "phf 0.14.0",
  "smallvec",
 ]
 
@@ -512,12 +511,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
-name = "libm"
-version = "0.2.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
-
-[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -662,7 +655,6 @@ dependencies = [
  "merman-ascii-sequence",
  "merman-ascii-structured",
  "merman-model",
- "ryu-js",
  "serde",
  "serde_json",
  "unicode-segmentation",
@@ -694,8 +686,6 @@ dependencies = [
  "merman-model",
  "pulldown-cmark",
  "rustc-hash",
- "ryu-js",
- "serde_json",
 ]
 
 [[package]]
@@ -733,7 +723,6 @@ dependencies = [
  "merman-core-structured",
  "merman-markup",
  "merman-model",
- "ryu-js",
  "serde",
  "serde_json",
  "thiserror",
@@ -764,7 +753,6 @@ dependencies = [
  "merman-core-preprocess",
  "merman-markup",
  "merman-model",
- "serde",
  "serde_json",
 ]
 
@@ -795,7 +783,6 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
- "unicode-general-category",
 ]
 
 [[package]]
@@ -809,7 +796,6 @@ dependencies = [
  "merman-markup",
  "merman-model",
  "ryu-js",
- "serde_json",
 ]
 
 [[package]]
@@ -890,10 +876,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "852dee4e045b996dc6a5ee3f71cc4d43c17feaf4e1421ba30d214832ebec360e"
 dependencies = [
  "cssparser",
- "indexmap",
  "kurbo",
- "libm",
- "merman-markup",
  "merman-model",
  "merman-render-core",
  "merman-theme-contract",
@@ -902,7 +885,6 @@ dependencies = [
  "serde",
  "serde_json",
  "svgtypes",
- "thiserror",
 ]
 
 [[package]]
@@ -995,7 +977,6 @@ dependencies = [
  "merman-model",
  "merman-render-core",
  "merman-theme-contract",
- "pulldown-cmark",
  "rustc-hash",
  "ryu-js",
  "serde",
@@ -1009,7 +990,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "83036fb8a3dd7df28aa965f02184b172b922cafca76a5864b6d5b3e69f338665"
 dependencies = [
  "base64",
- "cssparser",
  "indexmap",
  "kurbo",
  "merman-markup",
@@ -1535,12 +1515,6 @@ name = "unicase"
 version = "2.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
-
-[[package]]
-name = "unicode-general-category"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
 
 [[package]]
 name = "unicode-ident"

@@ -97,7 +97,24 @@ static const NSTimeInterval kLongestWait = 12;
     return self;
 }
 
-- (void)makeWebView {
+// A third barrier, after the sanitizer and the Content-Security-Policy: WebKit
+// itself refuses every address but those of the page.
++ (void)withRules:(void (^)(WKContentRuleList *))use {
+    static WKContentRuleList *rules;
+    if (rules) return use(rules);
+    NSString *source = @"[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}},"
+                        "{\"trigger\":{\"url-filter\":\"^mdql:\"},\"action\":{\"type\":\"ignore-previous-rules\"}},"
+                        "{\"trigger\":{\"url-filter\":\"^data:image/\"},\"action\":{\"type\":\"ignore-previous-rules\"}}]";
+    [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:@"only-the-page"
+                                                      encodedContentRuleList:source
+                                                           completionHandler:^(WKContentRuleList *list, NSError *error) {
+                                                               DIAGNOSE("rules %{public}@ %{public}@", list, error);
+                                                               rules = list;
+                                                               use(list);
+                                                           }];
+}
+
+- (void)makeWebViewWithRules:(WKContentRuleList *)rules {
     [_webView removeFromSuperview];
     WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
     configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
@@ -112,6 +129,7 @@ static const NSTimeInterval kLongestWait = 12;
 #pragma clang diagnostic pop
     }
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+    if (rules) [configuration.userContentController addContentRuleList:rules];
     [configuration setURLSchemeHandler:_content forURLScheme:kScheme];
     _webView = [[WKWebView alloc] initWithFrame:self.bounds configuration:configuration];
     _webView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -168,9 +186,13 @@ static const NSTimeInterval kLongestWait = 12;
     [self finish:nil];
     _content = content;
     _completion = [completion copy];
-    [self makeWebView];
-    [_webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:kPageAddress]]];
     __weak MDQPageView *weakSelf = self;
+    [MDQPageView withRules:^(WKContentRuleList *rules) {
+        MDQPageView *view = weakSelf;
+        if (!view || view->_content != content) return;
+        [view makeWebViewWithRules:rules];
+        [view.webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:kPageAddress]]];
+    }];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kLongestWait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         MDQPageView *view = weakSelf;
         if (view && view->_content == content) [view finish:nil];

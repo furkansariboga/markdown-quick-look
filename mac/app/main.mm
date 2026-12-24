@@ -161,9 +161,6 @@ static NSString *pluginkit(NSArray<NSString *> *arguments) {
     [NSApp orderFrontStandardAboutPanelWithOptions:@{NSAboutPanelOptionCredits : credits, NSAboutPanelOptionVersion : @""}];
 }
 
-- (NSURL *)licenseFolder { return [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"Licenses" isDirectory:YES]; }
-- (void)showLicenses:(id)sender { [NSWorkspace.sharedWorkspace openURL:[self licenseFolder]]; }
-
 - (void)showLicenses:(id)sender {
     NSURL *notices = [NSBundle.mainBundle URLForResource:@"NOTICES" withExtension:@"txt" subdirectory:@"Licenses"];
     if (notices) [self openFile:notices];
@@ -186,7 +183,6 @@ static NSMenu *makeMenu(void) {
     };
     NSMenu *app = add(@"Markdown Quick Look");
     [app addItemWithTitle:@"About Markdown Quick Look" action:@selector(showAbout:) keyEquivalent:@""];
-    [app addItemWithTitle:@"Show Licenses" action:@selector(showLicenses:) keyEquivalent:@""];
     [app addItemWithTitle:@"Quick Look Setup…" action:@selector(showWelcome:) keyEquivalent:@","];
     [app addItem:NSMenuItem.separatorItem];
     [app addItemWithTitle:@"Hide Markdown Quick Look" action:@selector(hide:) keyEquivalent:@"h"];
