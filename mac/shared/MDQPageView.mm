@@ -16,6 +16,8 @@ static NSString *const kScheme = @"mdql";
 static NSString *const kPageAddress = @"mdql://page/";
 // Quick Look shows a spinner until the preview is ready. It must not wait forever.
 static const NSTimeInterval kLongestWait = 12;
+// The text is there soon after the page has started to appear. Pictures may follow.
+static const NSTimeInterval kWaitForPictures = 0.7;
 
 // Owns a page of the Rust core, and answers the web view's requests for it.
 @interface MDQContent : NSObject <WKURLSchemeHandler>
@@ -36,8 +38,15 @@ static const NSTimeInterval kLongestWait = 12;
     NSArray<NSString *> *parts = url.pathComponents;
     if (parts.count == 3 && [parts[1] isEqualToString:@"image"]) {
         NSInteger index = parts[2].integerValue;
-        // Reading may take long, for example on a slow disk.
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        // Reading may take long: on a slow disk, or while macOS asks whether the
+        // app may read this folder.
+        static NSOperationQueue *readers;
+        if (!readers) {
+            readers = [[NSOperationQueue alloc] init];
+            readers.maxConcurrentOperationCount = 4;
+            readers.qualityOfService = NSQualityOfServiceUserInitiated;
+        }
+        [readers addOperationWithBlock:^{
             size_t length = 0;
             char kind[32] = "";
             uint8_t *bytes = self.page && index >= 0 ? mdq_image(self.page, (size_t)index, &length, kind) : NULL;
@@ -45,7 +54,7 @@ static const NSTimeInterval kLongestWait = 12;
             mdq_free(bytes, length);
             NSString *type = @(kind);
             dispatch_async(dispatch_get_main_queue(), ^{ [self answer:task data:data type:type]; });
-        });
+        }];
         return;
     }
     NSData *data = nil;
@@ -128,6 +137,7 @@ static const NSTimeInterval kLongestWait = 12;
         configuration.preferences.javaScriptEnabled = NO;
 #pragma clang diagnostic pop
     }
+    if (@available(macOS 10.15, *)) configuration.preferences.fraudulentWebsiteWarningEnabled = NO;  // it would look up addresses
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
     if (rules) [configuration.userContentController addContentRuleList:rules];
     [configuration setURLSchemeHandler:_content forURLScheme:kScheme];
@@ -206,6 +216,15 @@ static const NSTimeInterval kLongestWait = 12;
 }
 
 #pragma mark Navigation
+
+- (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
+    __weak MDQPageView *weakSelf = self;
+    MDQContent *content = _content;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kWaitForPictures * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        MDQPageView *view = weakSelf;
+        if (view && view->_content == content) [view finish:nil];
+    });
+}
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     DIAGNOSE("finished");

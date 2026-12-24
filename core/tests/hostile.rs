@@ -156,7 +156,7 @@ fn damaged_and_deep() {
 #[test]
 fn large_files() {
     let part = "## Heading\n\nSome *text* with `code`, a [link](https://a.example) and more words to fill the line.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() { println!(\"x\"); }\n```\n\n";
-    let html = timed("large", part.repeat(1_900_000 / part.len()).as_bytes(), Duration::from_secs(12));
+    let html = timed("large", part.repeat(950_000 / part.len()).as_bytes(), Duration::from_secs(12));
     assert!(!html.contains("could not be laid out") && !html.contains("very large"));
     let html = timed("huge", part.repeat(30_000_000 / part.len()).as_bytes(), Duration::from_secs(12));
     assert!(html.contains("very large") && !html.contains("could not be laid out"));

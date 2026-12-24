@@ -172,16 +172,16 @@ int main(int argc, char **argv) {
 
         // Time.
         NSMutableString *large = [NSMutableString string];
-        for (int i = 0; large.length < 1900000; i++)
+        for (int i = 0; large.length < 950000; i++)
             [large appendFormat:@"## Heading %d\n\nSome *text* with `code`, a [link](https://a.example) and more words.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() { println!(\"x\"); }\n```\n\n", i];
         NSString *row = @"| 1 | two | three | 4.0 | five |\n";
-        NSString *table = [@"| a | b | c | d | e |\n|---|---|---|---|---|\n" stringByAppendingString:[@"" stringByPaddingToLength:row.length * 50000 withString:row startingAtIndex:0]];
-        for (NSArray *item in @[ @[ @"a small file", @"# x" ], @[ @"1.9 MB of mixed text", large ], @[ @"a table with 50,000 rows", table ] ]) {
+        NSString *table = [@"| a | b | c | d | e |\n|---|---|---|---|---|\n" stringByAppendingString:[@"" stringByPaddingToLength:row.length * 30000 withString:row startingAtIndex:0]];
+        for (NSArray *item in @[ @[ @"a small file", @"# x" ], @[ @"950 KB of mixed text", large ], @[ @"a table with 30,000 rows", table ] ]) {
             NSURL *url = file(@"time.md", [item[1] dataUsingEncoding:NSUTF8StringEncoding]);
             NSDate *start = NSDate.date;
             NSError *error = load(view, url, nil);
             NSTimeInterval took = -start.timeIntervalSinceNow;
-            check(!error && took < 10, [NSString stringWithFormat:@"%@ is shown after %.2f s", item[0], took]);
+            check(!error && took < 6, [NSString stringWithFormat:@"%@ is shown after %.2f s", item[0], took]);
         }
         [NSFileManager.defaultManager removeItemAtURL:work error:nil];
         printf("%d failures\n", failures);

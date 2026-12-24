@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// More text than this makes the web view slow. The rest is left out.
-pub const MAX_TEXT: usize = 2_000_000;
+pub const MAX_TEXT: usize = 1_000_000;
 /// Colors make the page several times larger.
 const MAX_COLORED: usize = 600_000;
 const MAX_MATH: usize = 400_000;
