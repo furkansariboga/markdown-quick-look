@@ -16,6 +16,12 @@ pub struct Trusted {
     pieces: Vec<String>,
 }
 
+impl Default for Trusted {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Trusted {
     pub fn new() -> Self {
         let random = || RandomState::new().build_hasher().finish();

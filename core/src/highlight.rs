@@ -304,14 +304,17 @@ impl<'a> Scanner<'a> {
         // 'a is a lifetime in Rust, and an apostrophe elsewhere.
         if quote == "'" && self.language.names.starts_with("rust") {
             let inner = &self.rest[1..];
-            let length = if inner.starts_with('\\') { inner[1..].find('\'').filter(|e| *e < 12).map(|e| e + 1) } else { inner.chars().next().map(char::len_utf8) }?;
+            let length = match inner.strip_prefix('\\') {
+                Some(escaped) => escaped.find('\'').filter(|e| *e < 12).map(|e| e + 1),
+                None => inner.chars().next().map(char::len_utf8),
+            }?;
             return inner[length..].starts_with('\'').then_some(length + 2);
         }
         while let Some(at) = self.rest[from..].find([first, '\\', '\n']) {
             let at = from + at;
             let found = &self.rest[at..];
-            if found.starts_with('\\') {
-                from = at + 1 + found[1..].chars().next().map_or(0, char::len_utf8);
+            if let Some(escaped) = found.strip_prefix('\\') {
+                from = at + 1 + escaped.chars().next().map_or(0, char::len_utf8);
             } else if found.starts_with('\n') {
                 if !multi {
                     return Some(at);
