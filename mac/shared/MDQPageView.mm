@@ -18,6 +18,8 @@ static NSString *const kPageAddress = @"mdql://page/";
 static const NSTimeInterval kLongestWait = 12;
 // The text is there soon after the page has started to appear. Pictures may follow.
 static const NSTimeInterval kWaitForPictures = 0.7;
+// A page that ends its web process again within this time is not loaded once more.
+static const NSTimeInterval kBetweenRestarts = 10;
 
 // Owns a page of the Rust core, and answers the web view's requests for it.
 @interface MDQContent : NSObject <WKURLSchemeHandler>
@@ -98,7 +100,11 @@ static const NSTimeInterval kWaitForPictures = 0.7;
 @implementation MDQPageView {
     MDQContent *_content;
     void (^_completion)(NSError *);
+    NSUInteger _request;  // the number of the newest one
+    NSDate *_restarted;
 }
+
+- (void)dealloc { [self finish:[NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]]; }
 
 - (instancetype)initWithFrame:(NSRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
@@ -156,6 +162,7 @@ static const NSTimeInterval kWaitForPictures = 0.7;
 
 - (void)loadURL:(NSURL *)url completion:(void (^)(NSError *))completion {
     __weak MDQPageView *weakSelf = self;
+    NSUInteger request = ++_request;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
         NSNumber *size = nil;
@@ -179,6 +186,11 @@ static const NSTimeInterval kWaitForPictures = 0.7;
                 if (completion) completion(error ?: [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnknownError userInfo:nil]);
                 return;
             }
+            if (view->_request != request) {  // a newer file was asked for in the meantime
+                mdq_close(page);
+                if (completion) completion(nil);
+                return;
+            }
             MDQContent *content = [[MDQContent alloc] init];
             content.page = page;
             [view show:content completion:completion];
@@ -187,6 +199,7 @@ static const NSTimeInterval kWaitForPictures = 0.7;
 }
 
 - (void)loadRawHTML:(NSString *)html completion:(void (^)(NSError *))completion {
+    _request++;
     MDQContent *content = [[MDQContent alloc] init];
     content.raw = [html dataUsingEncoding:NSUTF8StringEncoding];
     [self show:content completion:completion];
@@ -195,6 +208,7 @@ static const NSTimeInterval kWaitForPictures = 0.7;
 - (void)show:(MDQContent *)content completion:(void (^)(NSError *))completion {
     [self finish:nil];
     _content = content;
+    _restarted = nil;
     _completion = [completion copy];
     __weak MDQPageView *weakSelf = self;
     [MDQPageView withRules:^(WKContentRuleList *rules) {
@@ -241,6 +255,12 @@ static const NSTimeInterval kWaitForPictures = 0.7;
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
     DIAGNOSE("the web process ended");
+    // macOS may end it to get memory back. Without this, a page that was shown is blank.
+    if (!_completion && (!_restarted || -_restarted.timeIntervalSinceNow > kBetweenRestarts)) {
+        _restarted = NSDate.date;
+        [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:kPageAddress]]];
+        return;
+    }
     [self finish:[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnknownError userInfo:nil]];
 }
 

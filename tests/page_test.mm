@@ -183,6 +183,64 @@ int main(int argc, char **argv) {
             NSTimeInterval took = -start.timeIntervalSinceNow;
             check(!error && took < 6, [NSString stringWithFormat:@"%@ is shown after %.2f s", item[0], took]);
         }
+        // Quick Look can ask for the next file while the page of the last one is
+        // still made, and it can drop or hide the view at any time.
+        NSURL *slow = file(@"slow.md", [large dataUsingEncoding:NSUTF8StringEncoding]);
+        NSURL *quick = file(@"quick.md", [@"# Newest" dataUsingEncoding:NSUTF8StringEncoding]);
+        NSString *title = @"document.querySelector('h1,h2').textContent.trim()";
+        __block int first = 0, second = 0;
+        [view loadURL:slow completion:^(NSError *) { first++; }];
+        [view loadURL:quick completion:^(NSError *) { second++; }];
+        waitUntil(20, ^{ return (BOOL)(first && second); });
+        waitUntil(2, ^{ return NO; });
+        check([evaluate(view.webView, title) isEqual:@"Newest"], @"the newest file is shown, not the slowest");
+        check(first == 1 && second == 1, [NSString stringWithFormat:@"both completions are called once (%d, %d)", first, second]);
+
+        first = second = 0;
+        __block BOOL early = NO;
+        MDQPageView *busy = [[MDQPageView alloc] initWithFrame:NSMakeRect(0, 0, 800, 700)];
+        [busy loadURL:slow completion:^(NSError *) { first++; }];
+        while (!busy.webView) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.001]];
+        [busy loadURL:quick completion:^(NSError *) { second++; early = !busy.webView.URL || busy.webView.estimatedProgress < 0.1; }];
+        waitUntil(20, ^{ return (BOOL)(first && second); });
+        check(!early && [evaluate(busy.webView, title) isEqual:@"Newest"], @"a file that is asked for while a page loads is shown");
+        waitUntil(1, ^{ return NO; });
+        check(first == 1 && second == 1, [NSString stringWithFormat:@"both completions are called once (%d, %d)", first, second]);
+
+        __block int calls = 0;
+        __weak MDQPageView *left = nil;
+        @autoreleasepool {
+            MDQPageView *dropped = [[MDQPageView alloc] initWithFrame:NSMakeRect(0, 0, 800, 700)];
+            left = dropped;
+            [dropped loadURL:slow completion:^(NSError *) { calls++; }];
+            while (!left.webView) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.001]];
+            check(calls == 0, @"a view is dropped before its page is there");
+        }
+        waitUntil(14, ^{ return (BOOL)(calls > 0); });
+        check(!left && calls == 1, [NSString stringWithFormat:@"its completion is called once (%d)", calls]);
+
+        for (NSNumber *atOnce in @[ @YES, @NO ]) {
+            NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 800, 700) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+            window.releasedWhenClosed = NO;
+            MDQPageView *hidden = [[MDQPageView alloc] initWithFrame:NSMakeRect(0, 0, 800, 700)];
+            [window.contentView addSubview:hidden];
+            calls = 0;
+            [hidden loadURL:slow completion:^(NSError *) { calls++; }];
+            if (!atOnce.boolValue) waitUntil(10, ^{ return (BOOL)(hidden.webView != nil); });
+            [hidden removeFromSuperview];
+            waitUntil(3, ^{ return NO; });
+            [window.contentView addSubview:hidden];
+            waitUntil(14, ^{ return (BOOL)(calls > 0); });
+            check(calls == 1 && [evaluate(hidden.webView, title) isEqual:@"Heading 0"], atOnce.boolValue ? @"a view that disappears at once has its page when it is back" : @"a view that disappears while it loads has its page when it is back");
+        }
+
+        load(view, quick, nil);
+        pid_t process = [[view.webView valueForKey:@"_webProcessIdentifier"] intValue];
+        check(process > 0 && !kill(process, SIGKILL), @"the web process of a shown page ends");
+        waitUntil(1, ^{ return NO; });
+        waitUntil(10, ^{ return [evaluate(view.webView, title) isEqual:@"Newest"]; });
+        check([evaluate(view.webView, title) isEqual:@"Newest"], @"the page comes back");
+
         [NSFileManager.defaultManager removeItemAtURL:work error:nil];
         printf("%d failures\n", failures);
         return failures ? 1 : 0;
