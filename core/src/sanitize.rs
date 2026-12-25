@@ -3,7 +3,7 @@
 //! (code, math, diagrams), and rewrites links and pictures.
 
 use crate::escape;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher, RandomState};
 
 pub const PICTURE: &str = "mdql://page/image/";
@@ -48,14 +48,79 @@ pub fn clean(html: &str) -> String {
         .add_tags(["input", "section"])
         .add_tag_attributes("input", ["type", "checked"])
         .add_tag_attributes("img", ["align"])
-        .add_tag_attributes("ol", ["start"])
+        .add_tag_attributes("ol", ["start", "type", "reversed"])
+        .add_tag_attributes("li", ["value"])
+        .add_tag_attributes("a", ["name"])
         .add_tag_attributes("details", ["open"])
         .add_generic_attributes(["id", "class", "align", "dir"])
-        .add_clean_content_tags(["iframe", "object", "noscript", "template", "svg", "math", "title", "textarea", "select", "head", "video", "audio"])
+        .add_clean_content_tags(["iframe", "noscript", "template", "svg", "math", "title", "textarea", "select"])
         .rm_tags(["map", "area"])
         .url_schemes(HashSet::from(["http", "https", "mailto", "data"]))
         .link_rel(None);
     cleaner.clean(html).to_string()
+}
+
+/// Whether the parser behind `clean` would take seconds: its time grows with
+/// the depth at every tag, and with the square of the escapes in one text.
+pub fn too_costly(html: &str) -> bool {
+    const MAX_COST: usize = 40_000_000;
+    const MAX_ESCAPES: usize = 250_000;
+    // Without an effect on the depth, or closed by the next one of their kind.
+    const FLAT: &[&str] = &["a", "area", "br", "col", "dd", "dt", "embed", "hr", "img", "input", "li", "link", "meta", "option", "p", "param", "source", "td", "th", "tr", "track", "wbr"];
+    let mut open: HashMap<String, usize> = HashMap::new();
+    let (mut depth, mut cost) = (0, 0);
+    let mut rest = html;
+    while let Some(at) = rest.find('<') {
+        if at > MAX_ESCAPES && rest[..at].bytes().filter(|b| *b == b'&').count() > MAX_ESCAPES {
+            return true;
+        }
+        rest = &rest[at + 1..];
+        if rest.starts_with("!--") {
+            rest = rest.find("-->").map_or("", |end| &rest[end..]);
+            continue;
+        }
+        let closing = rest.starts_with('/');
+        let name = &rest[usize::from(closing)..];
+        let name = &name[..name.find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>')).unwrap_or(name.len())];
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        rest = after_attributes(&rest[usize::from(closing) + name.len()..]);
+        let name = name.to_ascii_lowercase();
+        if !FLAT.contains(&name.as_str()) {
+            let count = open.entry(name).or_default();
+            if !closing {
+                *count += 1;
+                depth += 1;
+            } else if *count > 0 {
+                *count -= 1;
+                depth -= 1;
+            }
+        }
+        cost += depth;
+        if cost > MAX_COST {
+            return true;
+        }
+    }
+    rest.len() > MAX_ESCAPES && rest.bytes().filter(|b| *b == b'&').count() > MAX_ESCAPES
+}
+
+/// What follows a tag. A value in quotes may contain `>`.
+fn after_attributes(text: &str) -> &str {
+    let (mut quote, mut before) = (None, b' ');
+    for (i, b) in text.bytes().enumerate() {
+        match quote {
+            Some(open) if b == open => quote = None,
+            Some(_) => {}
+            None if b == b'>' => return &text[i + 1..],
+            None if matches!(b, b'"' | b'\'') && before == b'=' => quote = Some(b),
+            None => {}
+        }
+        if !b.is_ascii_whitespace() {
+            before = b;
+        }
+    }
+    ""
 }
 
 /// Goes through the output of `clean`, where every attribute is in double
@@ -171,6 +236,10 @@ fn link(found: &[(String, String)], references: &mut References, out: &mut Strin
     let target = unescape(value(found, "href"));
     let target = target.trim();
     *out += "<a";
+    // Older documents mark places with <a name>.
+    if value(found, "id").is_empty() && !value(found, "name").contains('\u{e000}') && !value(found, "name").is_empty() {
+        *out += &format!(" id=\"{}\"", value(found, "name"));
+    }
     keep(found, &["id", "class", "aria-label", "align"], out);
     if target.starts_with('#') {
         *out += &format!(" href=\"{}\"", escape(target));

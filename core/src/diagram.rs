@@ -4,16 +4,16 @@
 use merman::svg::RenderResourcePolicy;
 use merman::{OperationControl, RenderOutput, RenderRequest, Renderer, SvgEnvironment, SvgRequest};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::time::Duration;
+use std::time::Instant;
 
 const MAX_SOURCE: usize = 50_000;
 
-pub fn render(source: &str, limit: Duration) -> Option<String> {
+pub fn render(source: &str, until: Instant) -> Option<String> {
     if source.len() > MAX_SOURCE {
         return None;
     }
-    let light = picture(source, false, limit)?;
-    let dark = picture(source, true, limit)?;
+    let light = picture(source, false, until)?;
+    let dark = picture(source, true, until)?;
     Some(format!(
         "<p class=\"diagram\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"{}\"><img src=\"{}\" alt=\"Diagram\"></picture></p>",
         address(&dark),
@@ -21,7 +21,8 @@ pub fn render(source: &str, limit: Duration) -> Option<String> {
     ))
 }
 
-fn picture(source: &str, dark: bool, limit: Duration) -> Option<String> {
+fn picture(source: &str, dark: bool, until: Instant) -> Option<String> {
+    let limit = until.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())?;
     catch_unwind(AssertUnwindSafe(|| {
         let themed;
         let source = if dark && !source.contains("%%{") && !source.trim_start().starts_with("---") {

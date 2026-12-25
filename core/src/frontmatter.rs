@@ -3,13 +3,35 @@
 
 use crate::escape;
 
+/// Whether the text starts with front matter, and not with a line across the
+/// page that is followed by ordinary Markdown.
+pub fn is_there(text: &str) -> bool {
+    let mut lines = text.lines().map(str::trim_end);
+    if lines.next() != Some("---") {
+        return false;
+    }
+    let mut comments = false;
+    for line in lines {
+        match line {
+            "---" => return !comments,
+            "" => {}
+            _ if line.starts_with('#') => comments = true,
+            _ => return pair(line).is_some() || line.starts_with(['{', '[']) || line == "-" || line.starts_with("- "),
+        }
+    }
+    false
+}
+
+fn pair(line: &str) -> Option<(&str, &str)> {
+    let nested = line.starts_with([' ', '\t', '-', '#', ']', '}']);
+    line.split_once(':').filter(|(key, rest)| !nested && !key.is_empty() && (rest.is_empty() || rest.starts_with([' ', '\t'])))
+}
+
 pub fn render(source: &str) -> String {
     let lines: Vec<&str> = source.lines().map(str::trim_end).filter(|l| *l != "---").collect();
     let mut rows: Vec<(&str, Vec<&str>)> = Vec::new();
     for line in lines {
-        let nested = line.starts_with([' ', '\t', '-', '#', ']', '}']);
-        let pair = line.split_once(':').filter(|(key, rest)| !nested && !key.is_empty() && (rest.is_empty() || rest.starts_with(' ')));
-        match (pair, rows.last_mut()) {
+        match (pair(line), rows.last_mut()) {
             (Some((key, value)), _) => rows.push((key.trim_matches(['"', '\'']), vec![value.trim()])),
             (None, Some(row)) => row.1.push(line),
             (None, None) if line.trim().is_empty() || line.starts_with('#') => {}
@@ -31,7 +53,7 @@ fn value(lines: &[&str]) -> String {
     let rest: Vec<&str> = lines[1..].iter().copied().filter(|l| !l.trim().is_empty()).collect();
     if rest.is_empty() {
         if let Some(list) = first.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            return tags(list.split(','));
+            return tags(split_list(list).into_iter());
         }
         return escape(unquote(first));
     }
@@ -42,6 +64,24 @@ fn value(lines: &[&str]) -> String {
         return format!("<pre>{}</pre>", escape(&rest.join("\n")));
     }
     format!("<pre>{}</pre>", escape(&lines.join("\n")))
+}
+
+/// Splits at commas that are not in quotes.
+fn split_list(list: &str) -> Vec<&str> {
+    let (mut parts, mut start, mut quote) = (Vec::new(), 0, None);
+    for (i, c) in list.char_indices() {
+        match (quote, c) {
+            (None, ',') => {
+                parts.push(&list[start..i]);
+                start = i + 1;
+            }
+            (None, '"' | '\'') if list[start..i].trim().is_empty() => quote = Some(c),
+            (Some(open), _) if open == c => quote = None,
+            _ => {}
+        }
+    }
+    parts.push(&list[start..]);
+    parts
 }
 
 fn tags<'a>(values: impl Iterator<Item = &'a str>) -> String {

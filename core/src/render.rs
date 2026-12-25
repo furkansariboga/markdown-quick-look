@@ -1,7 +1,8 @@
 //! Markdown to a page.
 
 use crate::images::Place;
-use crate::sanitize::{clean, finish, References, Trusted};
+use crate::sanitize::{clean, finish, too_costly, References, Trusted};
+use crate::tags::RawTags;
 use crate::{decode, diagram, escape, frontmatter, highlight};
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{Arena, Options};
@@ -15,6 +16,11 @@ pub const MAX_TEXT: usize = 1_000_000;
 /// Colors make the page several times larger.
 const MAX_COLORED: usize = 600_000;
 const MAX_MATH: usize = 400_000;
+/// The math library recurses, and a stack overflow cannot be caught.
+const MAX_FORMULA: usize = 20_000;
+/// The library reads the rest of a formula twice at every bracket that is not
+/// closed, so the time doubles with each of them.
+const MAX_UNCLOSED: usize = 12;
 const TIME_FOR_DIAGRAMS: Duration = Duration::from_millis(2500);
 const TIME: Duration = Duration::from_secs(5);
 /// Deep nesting makes parsers recurse.
@@ -36,7 +42,7 @@ pub struct Page {
     pub place: Place,
 }
 
-fn options() -> Options<'static> {
+fn options(front_matter: bool) -> Options<'static> {
     let mut options = Options::default();
     let e = &mut options.extension;
     e.strikethrough = true;
@@ -50,8 +56,7 @@ fn options() -> Options<'static> {
     e.shortcodes = true;
     e.cjk_friendly_emphasis = true;
     e.header_id_prefix = Some(String::new());
-    e.front_matter_delimiter = Some("---".into());
-    options.parse.relaxed_tasklist_matching = true;
+    e.front_matter_delimiter = front_matter.then(|| "---".into());
     // `clean` makes it safe.
     options.render.r#unsafe = true;
     options.render.tasklist_classes = true;
@@ -68,12 +73,13 @@ pub fn render(bytes: &[u8], place: Place) -> Page {
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        text.truncate(text[..end].rfind('\n').unwrap_or(end));
+        // At the end of a line, unless that would drop a very long line.
+        text.truncate(text[..end].rfind('\n').filter(|at| end - at < 4000).unwrap_or(end));
     }
     let (sender, receiver) = mpsc::channel();
     let source = text.clone();
     let worker = std::thread::Builder::new().stack_size(STACK).spawn(move || {
-        let _ = sender.send(catch_unwind(AssertUnwindSafe(|| body(&source))).ok());
+        let _ = sender.send(catch_unwind(AssertUnwindSafe(|| body(&source))).ok().flatten());
     });
     let done = worker.ok().and_then(|_| receiver.recv_timeout(TIME).ok()).flatten();
     let (body, references) = done.unwrap_or_else(|| {
@@ -85,17 +91,22 @@ pub fn render(bytes: &[u8], place: Place) -> Page {
     Page { html: [HEAD, body, note, TAIL].concat(), references, place }
 }
 
-fn body(text: &str) -> (String, References) {
+/// None if the page would take far too long. A thread cannot be stopped from
+/// outside, so this has to be known before the slow part starts.
+fn body(text: &str) -> Option<(String, References)> {
     let arena = Arena::new();
-    let options = options();
+    let options = options(frontmatter::is_there(text));
     let root = comrak::parse_document(&arena, text, &options);
     let mut trusted = Trusted::new();
     Pieces::new(&mut trusted).replace(root);
     let mut html = String::new();
     let _ = comrak::format_html(root, &options, &mut html);
+    if too_costly(&html) {
+        return None;
+    }
     let mut references = References::default();
     let html = finish(&clean(&html), &trusted, &mut references);
-    (html, references)
+    Some((html, references))
 }
 
 /// Replaces the parts of the document that comrak does not draw itself.
@@ -120,9 +131,16 @@ impl<'t> Pieces<'t> {
     }
 
     fn replace<'a>(&mut self, root: &'a AstNode<'a>) {
+        let mut raw = RawTags::new(root);
         for node in root.descendants() {
+            if let Some(text) = not_math(node) {
+                node.data_mut().value = NodeValue::Text(text.into());
+                continue;
+            }
             let mut data = node.data_mut();
             let new = match &data.value {
+                NodeValue::HtmlBlock(block) => raw.visible(&block.literal, true).map(|html| NodeValue::HtmlBlock(comrak::nodes::NodeHtmlBlock::new(html))),
+                NodeValue::HtmlInline(html) => raw.visible(html, false).map(NodeValue::HtmlInline),
                 NodeValue::FrontMatter(source) => {
                     let piece = frontmatter::render(source);
                     Some(NodeValue::HtmlBlock(comrak::nodes::NodeHtmlBlock::new(self.mark(piece))))
@@ -148,13 +166,13 @@ impl<'t> Pieces<'t> {
     }
 
     fn code_block(&mut self, info: &str, code: &str) -> String {
-        let language = info.split([' ', ',', '{', '\t']).next().unwrap_or("");
+        // Also ```{r} and ```{.python .numberLines}.
+        let language = info.trim_start_matches(['{', '.']).split([' ', ',', '{', '}', '\t']).next().unwrap_or("");
         if language.eq_ignore_ascii_case("math") {
             return format!("<p>{}</p>", self.math(code, true));
         }
         if language.eq_ignore_ascii_case("mermaid") {
-            let left = self.diagrams_until.saturating_duration_since(Instant::now());
-            if let Some(picture) = (!left.is_zero()).then(|| diagram::render(code, left)).flatten() {
+            if let Some(picture) = diagram::render(code, self.diagrams_until) {
                 return picture;
             }
         }
@@ -170,7 +188,7 @@ impl<'t> Pieces<'t> {
 
     fn math(&mut self, source: &str, block: bool) -> String {
         let display = if block { MathDisplay::Block } else { MathDisplay::Inline };
-        let converter = self.math.as_ref().filter(|_| source.len() <= self.math_left);
+        let converter = self.math.as_ref().filter(|_| source.len() <= self.math_left.min(MAX_FORMULA) && unclosed(source) <= MAX_UNCLOSED);
         self.math_left = self.math_left.saturating_sub(source.len());
         let done = converter.and_then(|c| catch_unwind(AssertUnwindSafe(|| c.convert_with_local_state(source.trim(), display).ok())).ok().flatten());
         match done {
@@ -179,6 +197,66 @@ impl<'t> Pieces<'t> {
             None => format!("<code class=\"badmath\">{}</code>", escape(source.trim())),
         }
     }
+}
+
+/// The number of opening brackets without a closing one in the same part of the
+/// formula. Groups, cells and rows are parts; a bracket cannot reach out of them.
+fn unclosed(source: &str) -> usize {
+    const OPEN: &str = "([⌈⌊⌜⌞⎰❲⟅⟦⟨⟪⟬⟮⦃⦅⦇⦉⦋⦍⦏⦑⦓⦕⦗⧘⧚⧼";
+    const CLOSE: &str = ")]⌉⌋⌝⌟⎱❳⟆⟧⟩⟫⟭⟯⦄⦆⦈⦊⦌⦎⦐⦒⦔⦖⦘⧙⧛⧽";
+    const OPEN_NAMES: &[&str] = &["{", "lAngle", "lBrace", "lVert", "lang", "langle", "lbrace", "lbrack", "lceil", "lfloor", "lgroup", "llangle", "llbracket", "llcorner", "lmoustache", "llparenthesis", "lparen", "lvert", "ulcorner", "mathopen"];
+    const CLOSE_NAMES: &[&str] = &["}", "rAngle", "rBrace", "rVert", "rang", "rangle", "rbrace", "rbrack", "rceil", "rfloor", "rgroup", "rrangle", "rrbracket", "lrcorner", "rmoustache", "rrparenthesis", "rparen", "rvert", "urcorner", "mathclose"];
+    let mut total = 0;
+    let mut parts = vec![0usize];
+    let mut rest = source;
+    // The bracket after \left and the like is not looked for.
+    let mut fixed = false;
+    while let Some(c) = rest.chars().next() {
+        let length = match rest.strip_prefix('\\') {
+            Some(name) => 1 + name.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(name.len()).max(name.chars().next().map_or(0, char::len_utf8)),
+            None => c.len_utf8(),
+        };
+        let (token, after) = rest.split_at(length);
+        rest = after;
+        if c.is_whitespace() {
+            continue;
+        }
+        let name = token.strip_prefix('\\');
+        let fixed_now = std::mem::replace(&mut fixed, matches!(name, Some("left" | "right" | "middle")));
+        let part = parts.last_mut().expect("never empty");
+        let opens = name.map_or(OPEN.contains(c), |n| OPEN_NAMES.contains(&n));
+        let closes = name.map_or(CLOSE.contains(c), |n| CLOSE_NAMES.contains(&n));
+        if opens && !fixed_now {
+            *part += 1;
+        } else if closes && !fixed_now {
+            *part = part.saturating_sub(1);
+        } else if matches!(token, "&" | "\\\\") {
+            total += std::mem::take(part);
+        } else if token == "{" || matches!(name, Some("left" | "begin")) {
+            parts.push(0);
+        } else if (token == "}" || matches!(name, Some("right" | "end"))) && parts.len() > 1 {
+            total += parts.pop().unwrap_or(0);
+        }
+    }
+    total + parts.iter().sum::<usize>()
+}
+
+/// The text of a formula that is none: in `$HOME/$USER`, only the first two
+/// dollars and words look like one. But `the $n$th` is a formula.
+fn not_math<'a>(node: &'a AstNode<'a>) -> Option<String> {
+    let data = node.data();
+    let NodeValue::Math(math) = &data.value else { return None };
+    let words = math.literal.split(|c: char| !c.is_ascii_alphabetic()).any(|w| w.len() > 2);
+    if !math.dollar_math || math.display_math || !words || math.literal.contains(['\\', '^', '_', '{']) {
+        return None;
+    }
+    let touches = |other: Option<&'a AstNode<'a>>, last: bool| {
+        other.is_some_and(|n| match &n.data().value {
+            NodeValue::Text(t) => if last { t.chars().next_back() } else { t.chars().next() }.is_some_and(|c| c.is_alphanumeric() || c == '_'),
+            _ => false,
+        })
+    };
+    (touches(node.previous_sibling(), true) || touches(node.next_sibling(), false)).then(|| format!("${}$", math.literal))
 }
 
 /// The start of the document as lines for a small picture: a letter for the
@@ -198,7 +276,7 @@ pub fn outline(bytes: &[u8]) -> String {
 
 fn outline_of(text: &str) -> String {
     let arena = Arena::new();
-    let root = comrak::parse_document(&arena, text, &options());
+    let root = comrak::parse_document(&arena, text, &options(frontmatter::is_there(text)));
     let mut out = String::new();
     let mut lines = 0;
     let mut add = |kind: char, text: &str| {

@@ -7,6 +7,8 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 
 const MAX_BYTES: u64 = 40_000_000;
+/// Enough to see the type, also of an SVG that starts with a long comment.
+const START: usize = 65_536;
 const O_NONBLOCK: i32 = 4;
 /// The file is only a stub; reading it makes macOS download the content.
 const SF_DATALESS: u32 = 0x4000_0000;
@@ -78,7 +80,7 @@ impl Place {
         if !opened.is_file() || opened.ino() != known.ino() {
             return None;
         }
-        let mut start = [0; 4096];
+        let mut start = vec![0; START];
         let mut filled = 0;
         while filled < start.len() {
             match file.read(&mut start[filled..]).ok()? {
@@ -117,14 +119,28 @@ pub fn picture_type(start: &[u8]) -> Option<&'static str> {
 
 fn is_svg(start: &[u8]) -> bool {
     let text = String::from_utf8_lossy(start);
+    let cut = start.len() >= START;
     let mut rest = text.trim_start_matches('\u{feff}').trim_start();
     // What may stand before the root element.
-    while let Some(end) = [("<?", "?>"), ("<!--", "-->"), ("<!DOCTYPE svg", ">")]
-        .iter()
-        .find(|(open, _)| rest.starts_with(open))
-        .map(|(_, close)| rest.find(close).map(|at| at + close.len()))
-    {
-        let Some(end) = end else { return false };
+    let mut declared = false;
+    loop {
+        let end = if rest.starts_with("<?") {
+            rest.find("?>").map(|at| at + 2)
+        } else if rest.starts_with("<!--") {
+            rest.find("-->").map(|at| at + 3)
+        } else if rest.get(..13).is_some_and(|d| d.eq_ignore_ascii_case("<!doctype svg")) {
+            declared = true;
+            // Drawing programs put entities into brackets here.
+            let close = rest.find('>').unwrap_or(rest.len());
+            match rest.find('[').filter(|at| *at < close) {
+                Some(open) => rest[open..].find(']').and_then(|at| rest[open + at..].find('>').map(|e| open + at + e + 1)),
+                None => rest.find('>').map(|at| at + 1),
+            }
+        } else {
+            break;
+        };
+        // A declaration may be longer than the part that was read.
+        let Some(end) = end else { return cut && declared };
         rest = rest[end..].trim_start();
     }
     rest.strip_prefix("<svg").is_some_and(|r| r.starts_with([' ', '\t', '\r', '\n', '>']))

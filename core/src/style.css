@@ -42,7 +42,9 @@ hr { height: 1px; margin: 2em 0; border: 0; background: var(--line); }
 mark { background: #ffe58a; color: #1d1d1f; border-radius: 3px; padding: 0 .15em; }
 small, sub, sup { font-size: .78em; }
 sub, sup { line-height: 0; }
-img { max-width: 100%; height: auto; vertical-align: middle; border-radius: 4px; }
+img { max-width: 100%; vertical-align: middle; border-radius: 4px; }
+img:not([height]), img[width] { height: auto; }
+img[height]:not([width]) { object-fit: contain; }
 kbd { display: inline-block; padding: .1em .45em; font: .82em ui-monospace, "SF Mono", Menlo, monospace; background: var(--fill); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; }
 summary { cursor: default; font-weight: 600; }
 

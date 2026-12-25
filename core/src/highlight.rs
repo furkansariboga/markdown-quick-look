@@ -83,7 +83,7 @@ const LANGUAGES: &[Language] = &[
     Language { strings: TRIPLE, line: HASH, block: &[], ..code("graphql gql", "directive enum extend false fragment implements input interface mutation null on query scalar schema subscription true type union Boolean Float ID Int String") },
     code("protobuf proto", "bool bytes double enum extend extensions false fixed32 fixed64 float import int32 int64 map message oneof option optional package public repeated required reserved returns rpc service sfixed32 sfixed64 sint32 sint64 stream string syntax to true uint32 uint64"),
     code("solidity sol", "abstract address as bool break bytes calldata case catch constant constructor continue contract delete do else emit enum error event external false fallback for function if immutable import indexed interface internal is library mapping memory modifier new override payable pragma private public pure receive return returns revert require storage string struct this true try type uint uint256 int256 unchecked using view virtual while"),
-    code("verilog systemverilog sv v", "always always_comb always_ff assign begin bit case default else end endcase endfunction endgenerate endmodule endtask enum for function generate genvar if initial inout input int integer localparam logic module negedge output packed parameter posedge real reg signed struct task typedef unsigned wire while"),
+    Language { strings: &[("\"", false)], ..code("verilog systemverilog sv v", "always always_comb always_ff assign begin bit case default else end endcase endfunction endgenerate endmodule endtask enum for function generate genvar if initial inout input int integer localparam logic module negedge output packed parameter posedge real reg signed struct task typedef unsigned wire while") },
     Language { line: &["--"], block: C, strings: &[("\"", false)], ignore_case: true, ..code("vhdl ada", "all and architecture array begin body case component constant downto else elsif end entity for function generate generic if in inout is library loop map not of or others out package port procedure process range record rising_edge signal std_logic std_logic_vector subtype then to type until use variable wait when while with xor") },
     Language { line: &["!"], block: &[], ignore_case: true, ..code("fortran f90 f95", "allocatable allocate call character complex contains cycle deallocate dimension do else elseif end enddo endif exit function if implicit in inout integer intent interface kind logical module none out parameter print program public private real return select subroutine then type use while write") },
     Language { line: &[";", "#", "//"], ignore_case: true, ..code("asm nasm assembly armasm x86asm", "adc add and b bl call cmp db dd div dq dw equ extern global inc dec int ja jb je jmp jne jz jnz ldr lea leave loop mov movq mul neg nop not or pop push ret section segment shl shr str sub svc syscall test xor") },
@@ -215,9 +215,10 @@ impl<'a> Scanner<'a> {
         let mut before = ' ';
         while let Some(c) = self.rest.chars().next() {
             let length = self.rest.len();
+            let from = self.rest;
             self.step(c, before);
             debug_assert!(self.rest.len() < length);
-            before = c;
+            before = from[..length - self.rest.len()].chars().next_back().unwrap_or(c);
         }
         self.out
     }
@@ -243,6 +244,15 @@ impl<'a> Scanner<'a> {
         if language.kind == Kind::Tex {
             return self.tex(c);
         }
+        // An escaped quote does not start a string.
+        if c == '\\' && language.names.starts_with("bash") {
+            let end = 1 + self.rest[1..].chars().next().map_or(0, char::len_utf8);
+            return self.take("", end);
+        }
+        // An apostrophe in a word, or the transpose of a matrix.
+        if c == '\'' && (language.kind == Kind::Data && is_word(before) || language.names.starts_with("matlab") && (is_word(before) || matches!(before, ')' | ']' | '}' | '.'))) {
+            return self.take("", 1);
+        }
         if let Some((quote, multi)) = language.strings.iter().find(|(quote, _)| self.rest.starts_with(quote)) {
             if let Some(end) = self.string_end(quote, *multi) {
                 let key = language.kind == Kind::Data && self.rest[end..].trim_start_matches(' ').starts_with(':');
@@ -251,7 +261,10 @@ impl<'a> Scanner<'a> {
             return self.take("", c.len_utf8());
         }
         if c.is_ascii_digit() {
-            let end = self.rest.find(|c: char| !(c.is_alphanumeric() || c == '.' || c == '_')).unwrap_or(self.rest.len());
+            // 1'000 in C and C++.
+            let marks = ["c h", "cpp ", "objc "].iter().any(|names| language.names.starts_with(names));
+            let digit_follows = |i: usize| self.rest[i + 1..].starts_with(|c: char| c.is_ascii_hexdigit());
+            let end = self.rest.char_indices().find(|(i, c)| !(c.is_alphanumeric() || matches!(c, '.' | '_') || marks && *c == '\'' && digit_follows(*i))).map_or(self.rest.len(), |(i, _)| i);
             let end = self.rest[..end].trim_end_matches('.').len();
             return self.take("n", end);
         }
@@ -259,7 +272,7 @@ impl<'a> Scanner<'a> {
             return self.style(c);
         }
         if c == '$' && language.dollar {
-            let brace = if self.rest.starts_with("${") { self.rest[..self.line_length()].find('}').map(|e| e + 1) } else { None };
+            let brace = if self.rest.starts_with("${") { self.rest.char_indices().take(200).take_while(|(_, c)| *c != '\n').find(|(_, c)| *c == '}').map(|(e, _)| e + 1) } else { None };
             let name = self.rest[1..].find(|c: char| !is_word(c)).map_or(self.rest.len(), |e| e + 1);
             let end = brace.unwrap_or(if name == 1 { (1 + self.rest[1..].chars().next().filter(|c| "?!@#*$".contains(*c)).map_or(0, char::len_utf8)).max(1) } else { name });
             return self.take(if end > 1 { "v" } else { "" }, end);
@@ -389,7 +402,7 @@ impl<'a> Scanner<'a> {
             }
             '$' => self.take("s", 1),
             '@' if self.line_start => {
-                let end = self.rest.find('{').unwrap_or(1).max(1);
+                let end = self.rest.char_indices().skip(1).find(|(_, c)| !c.is_ascii_alphabetic()).map_or(self.rest.len(), |(i, _)| i);
                 self.take("k", end);
             }
             '\'' | '"' => self.take("", 1),

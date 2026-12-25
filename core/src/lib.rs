@@ -8,6 +8,7 @@ pub mod highlight;
 pub mod images;
 pub mod render;
 pub mod sanitize;
+mod tags;
 
 pub use images::Place;
 pub use render::{outline, render, Page};
