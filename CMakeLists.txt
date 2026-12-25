@@ -7,7 +7,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
-project(MarkdownQuickLook VERSION 1.0.0 LANGUAGES C OBJCXX)
+project(MarkdownQuickLook VERSION 1.0.1 LANGUAGES C OBJCXX)
 
 option(MDQ_DIAGNOSTICS "The preview extension logs what it shows. Only for tests." OFF)
 
