@@ -3,6 +3,7 @@
 #import <Cocoa/Cocoa.h>
 
 #import "MDQPageView.h"
+#import "SearchBar.h"
 
 static NSString *const kPreviewExtension = @"io.github.furkansariboga.MarkdownQuickLook.Preview";
 
@@ -62,6 +63,7 @@ static NSString *pluginkit(NSArray<NSString *> *arguments) {
     window.minSize = NSMakeSize(320, 240);
     MDQPageView *view = [[MDQPageView alloc] initWithFrame:NSMakeRect(0, 0, 860, 900)];
     window.contentView = view;
+    MDQAddSearch(window, view);
     [window center];
     [window makeKeyAndOrderFront:nil];
     [_windows addObject:window];

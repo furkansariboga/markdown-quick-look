@@ -24,6 +24,9 @@ okuyun. macOS 10.15 ve sonrası için ücretsiz ve açık kaynaklıdır.
 Açık ve koyu görünüme uyar. İki parmağınızı açarak yakınlaştırabilirsiniz. Finder'da
 metnin başını gösteren küçük resimler de çıkar.
 
+Uygulama penceresinde metin aranabilir: sağ üstteki büyüteç simgesine tıklayın (macOS 11
+veya sonrası).
+
 Dosyalar: `.md` `.markdown` `.mdown` `.mkd` `.mkdn` `.mkdown` `.mdwn` `.mdtxt` `.mdtext`.
 UTF-8, UTF-16 ve Windows-1254 gibi eski kodlamalar okunur.
 

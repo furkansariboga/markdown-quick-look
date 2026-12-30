@@ -24,6 +24,9 @@ Free and open source, for macOS 10.15 and later.
 It follows light and dark mode. Pinch to zoom. Finder also gets thumbnails that
 show the start of the text.
 
+The app window can search the text: click the magnifying glass at the top right (macOS 11
+or later).
+
 Files: `.md` `.markdown` `.mdown` `.mkd` `.mkdn` `.mkdown` `.mdwn` `.mdtxt` `.mdtext`,
 in UTF-8, UTF-16 and older encodings such as Windows-1254.
 
